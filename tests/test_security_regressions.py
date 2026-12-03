@@ -61,11 +61,11 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(self.client.get('/debug_db/test').status_code, 401)
         self.assertEqual(self.client.get('/').status_code, 200)
         with patch.object(main, 'fetch_group_threads_with_failover', return_value={'ok': True, 'groups': []}):
-            self.assertEqual(self.client.get('/api/get_groups').json, {'ok': True, 'groups': []})
+            self.assertEqual(self.client.get('/api/get_groups').status_code, 401)
         with patch('app_core.jobs.enqueue', return_value='public-test-job') as enqueue:
             response = self.client.post('/', data={'post_link': 'https://www.instagram.com/p/ABC123/', 'grup_uye': 'alice'})
-            self.assertEqual(response.location, '/result/public-test-job')
-            enqueue.assert_called_once()
+            self.assertEqual(response.status_code, 401)
+            enqueue.assert_not_called()
 
     def test_authenticated_group_access(self):
         self.login()

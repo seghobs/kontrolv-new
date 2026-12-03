@@ -1,3 +1,4 @@
+import test_jobs
 import asyncio,json,unittest
 from unittest.mock import patch
 from app_core.comment_verification import fetch_complete_comments
@@ -14,6 +15,7 @@ class Session:
  def __init__(self,pages):self.pages=iter(pages);self.urls=[];self.params=[]
  def get(self,url,**kw):self.urls.append(url);self.params.append(kw.get('params',{}).copy());return Response(next(self.pages))
 class CompleteCommentTests(unittest.TestCase):
+ setUp = test_jobs.JobTests.setUp
  def fetch(self,pages):
   session=Session(pages)
   with patch('app_core.instagram_api.current_token',return_value='test'), patch('app_core.instagram_api.prepare_async_headers',side_effect=lambda u,url,h:(h,0)), patch('app_core.instagram_api.build_auth_headers',return_value={}), patch('app_core.session_state.update_session'), patch('app_core.instagram_api.get_outbound_proxy',return_value=None):

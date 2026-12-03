@@ -3,6 +3,7 @@ import json
 import logging
 logger = logging.getLogger(__name__)
 import aiohttp
+from app_core.account_limits import async_request, observe
 from app_core import instagram_api as api
 from app_core.validators import is_valid_username
 
@@ -25,7 +26,7 @@ async def fetch_complete_comments(media_id, token_record, session, orders=('rece
         url = ('https://www.instagram.com/graphql/query/' if graphql else
                'https://i.instagram.com/api/v1/media/'+str(media_id)+'/'+path)
         headers, revision = api.prepare_async_headers(username, url, headers)
-        async with session.get(url, params=params, headers=headers, proxy=api.get_outbound_proxy(), timeout=aiohttp.ClientTimeout(total=10)) as response:
+        async with async_request(session.get, username, url, params=params, headers=headers, proxy=api.get_outbound_proxy(), timeout=aiohttp.ClientTimeout(total=10)) as response:
             from app_core.session_state import update_session, response_cookies
             update_session(username, response.headers, expected_token=headers.get('authorization'), cookies=response_cookies(response), expected_revision=revision)
             if response.status != 200:
@@ -33,6 +34,7 @@ async def fetch_complete_comments(media_id, token_record, session, orders=('rece
                 error.status=response.status
                 raise error
             data = json.loads(await response.text())
+            observe(username, response.status, response.headers, data)
             if not isinstance(data, dict) or data.get('status') == 'fail':
                 raise ValueError('Invalid comment response')
             return data
@@ -314,7 +316,7 @@ async def recover_other_account(media_id, token, session, details, response):
 def recover_comment_list_sync(media_id, token, details, response):
     import asyncio
     async def run():
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as session:
             return await recover_comment_list(media_id, token, session, details, response)
     return asyncio.run(run())
 
@@ -322,6 +324,6 @@ def recover_comment_list_sync(media_id, token, details, response):
 def fetch_complete_comments_sync(media_id, token):
     import asyncio
     async def run():
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as session:
             return await fetch_complete_comments(media_id, token, session)
     return asyncio.run(run())

@@ -27,7 +27,7 @@ class GroupDayTests(unittest.TestCase):
   result,_=self.fetch([{'item_type':'text','text':'https://www.instagram.com/reel/ABC/ https://www.instagram.com/p/ABC/'},{'timestamp':1,'item_type':'media_share','media_share':{'code':'OLD'}}])
   self.assertTrue(result['ok'],result);self.assertEqual([p['code'] for p in result['posts']],['ABC'])
  def test_form_requests_full_day(self):
-  with patch('app_core.init_storage'):client=create_app().test_client()
+  with patch('app_core.init_storage'):client=test_jobs.authorized_client(create_app().test_client())
   with patch('app_core.routes.main.fetch_group_media_with_failover',return_value={'ok':True,'posts':[]}) as fetch:
    self.assertEqual(client.get('/api/get_group_posts/g?date=2026-09-18').status_code,200)
   self.assertEqual(fetch.call_args.kwargs,{'complete':True});self.assertEqual(fetch.call_args.args[1].strftime('%Y-%m-%d'),'2026-09-18')

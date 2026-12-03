@@ -78,7 +78,7 @@ class AuditRegressions(unittest.TestCase):
         from app_core import create_app
         with patch('app_core.init_storage'):app=create_app()
         with patch('app_core.jobs.enqueue') as enqueue:
-            response=app.test_client().post('/',data={'post_link':'https://www.instagram.com/p/ABC\ninvalid'},headers={'Accept':'application/json'})
+            response=test_jobs.authorized_client(app.test_client()).post('/',data={'post_link':'https://www.instagram.com/p/ABC\ninvalid'},headers={'Accept':'application/json'})
         self.assertEqual(response.status_code,400)
         self.assertFalse(response.json['success'])
         enqueue.assert_not_called()

@@ -13,8 +13,7 @@ def create_app():
     app = Flask(__name__, template_folder="../templates", static_folder="../static")
     app.config.from_object(config)
 
-    # CSRF Koruması Tamamen Devre Dışı
-    app.config["WTF_CSRF_ENABLED"] = False
+    app.config.setdefault("WTF_CSRF_ENABLED", True)
     csrf = CSRFProtect()
     csrf.init_app(app)
 

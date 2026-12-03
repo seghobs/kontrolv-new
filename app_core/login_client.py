@@ -48,6 +48,9 @@ def make_client():
     activate()
     from instagrapi import Client
     client = Client()
+    from app_core.instagram_api import get_outbound_proxy
+    proxy = get_outbound_proxy()
+    if proxy: client.set_proxy(proxy)
     if not hasattr(client, 'bloks_caa_login'):
         raise RuntimeError('Luma CAA istemcisi kurulu değil; giriş bağımlılıklarını kurun.')
     client.set_retry_config(request_timeout=0, public_request_retries_count=1, session_retry_total=0)

@@ -7,7 +7,7 @@ class ControlTypeTests(unittest.TestCase):
     setUp=test_jobs.JobTests.setUp
 
     def test_explicit_choice_and_optional_limit_reach_job(self):
-        with patch('app_core.init_storage'): client=create_app().test_client()
+        with patch('app_core.init_storage'): client=test_jobs.authorized_client(create_app().test_client())
         for mode, limit in [('comments',False),('likes',False),('likes',True)]:
             with patch('app_core.followup.rules_for',return_value={'mode':'likes' if mode=='comments' else 'comments'}), patch('app_core.routes.main.get_working_active_token',return_value={'token':'test'}):
                 response=client.post('/',data={'post_link':'https://www.instagram.com/p/ABC/', 'grup_uye':'alice bob','thread_id':'g','control_mode':mode,'low_likes':'on' if limit else ''},headers={'X-Requested-With':'XMLHttpRequest'})

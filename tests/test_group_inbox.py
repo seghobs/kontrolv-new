@@ -4,6 +4,22 @@ from app_core import instagram_api as api
 
 
 class GroupInboxTests(unittest.TestCase):
+    def test_inbox_paginates_and_deduplicates_groups(self):
+        def group(identifier):
+            return dict(thread_id=identifier, thread_title='Group', users=[{'username':'a'}, {'username':'b'}])
+        responses = []
+        for body in ({'inbox':{'threads':[group('1')], 'has_older':True, 'oldest_cursor':'next'}},
+                     {'inbox':{'threads':[group('1'),group('2')], 'has_older':False}}):
+            response = Mock(status_code=200); response.json.return_value = body
+            responses.append(response)
+        client = Mock(); client.get.side_effect = responses
+        with patch.object(api, '_get_http_session', return_value=client), patch.object(api, 'build_auth_headers', return_value={}), \
+                patch.object(api, 'current_token', return_value='synthetic'), patch.object(api, '_update_session_from_response'), \
+                patch('app_core.storage.cache_group_names'):
+            result = api.fetch_group_threads(dict(username='synthetic', token='synthetic', user_agent='test', android_id_yeni='test', device_id='test'))
+        self.assertEqual([g['id'] for g in result['groups']], ['1','2'])
+        self.assertEqual(client.get.call_args.kwargs['params'], {'cursor':'next','direction':'older'})
+
     def fetch(self, data):
         response = Mock(status_code=200)
         response.json.return_value = data

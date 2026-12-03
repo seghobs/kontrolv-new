@@ -4,7 +4,7 @@
 <header class="member-hero"><span class="member-eyebrow">GRUBA ÖZEL DENETİM</span><h1>Her grubun kuralı belli.</h1><p>Kontrol tercihlerini, muafiyetleri ve tarih kurallarını tek yerden düzenle. Yeni ayarlar sonraki denetimlerde uygulanır; geçmiş raporların korunur.</p></header>
 <section class="member-section"><div class="member-section-body"><form method="get" class="group-picker"><label>Yönetilecek grup<select name="thread_id">{% for id,name in groups.items() %}<option value="{{ id }}" {% if id==tid %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label><button type="submit"><i class="fas fa-arrow-right" aria-hidden="true"></i> Grubu göster</button></form></div></section>
 {% if tid %}
-<form method="post" id="rules-form"><input type="hidden" name="thread_id" value="{{ tid }}">
+<form method="post" id="rules-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="thread_id" value="{{ tid }}">
 <div class="rules-grid">
 <section class="member-section"><div class="member-section-head"><div><h2>Kontrol tercihleri</h2><p>Bir yorumun hangi şartları karşılaması gerektiğini belirle.</p></div></div><div class="member-section-body">
 <label>Kontrol türü<select name="mode">{% for val,label in [('selected','Formdaki seçimi kullan'),('comments','Yorum kontrolü'),('likes','Beğeni kontrolü')] %}<option value="{{ val }}" {% if rules.mode==val %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
@@ -23,5 +23,5 @@
 </div><div class="rules-actions"><span class="field-hint">Değişiklikler kaydettiğinde uygulanır.</span><button type="submit"><i class="fas fa-check" aria-hidden="true"></i> Kuralları kaydet</button></div></form>
 {% endif %}
 <section class="member-section"><div class="member-section-head"><div><h2>Üye hareketleri</h2><p>Son iki üye listesi arasındaki değişiklikler.</p></div></div><div class="member-section-body"><div class="followup-grid"><div class="member-row"><h3>Yeni katılanlar</h3><p>{{ diff.get('added',[])|join(', ') or 'Değişiklik yok' }}</p></div><div class="member-row"><h3>Ayrılanlar</h3><p>{{ diff.get('removed',[])|join(', ') or 'Değişiklik yok' }}</p></div></div>{% for item in diff.get('renamed',[]) %}<p>@{{ item.before }} → @{{ item.after }}</p>{% endfor %}<p class="field-hint">Ad değişiklikleri yalnız aynı hesap kimliği doğrulanırsa eşleştirilir.</p></div></section>
-{% if tid %}<form method="post" action="/group-rules/{{ tid }}/delete" class="rules-actions"><button type="submit" class="quiet-action"><i class="far fa-trash-can" aria-hidden="true"></i> Bu kuralları çöp kutusuna taşı</button></form>{% endif %}
+{% if tid %}<form method="post" action="/group-rules/{{ tid }}/delete" class="rules-actions"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="quiet-action"><i class="far fa-trash-can" aria-hidden="true"></i> Bu kuralları çöp kutusuna taşı</button></form>{% endif %}
 {% endblock %}

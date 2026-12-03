@@ -75,6 +75,24 @@ def update_session(username, response_headers, expected_token=None, cookies=None
             if not _token_identity(replacement) or _token_identity(replacement) != _token_identity(current):
                 return
             _rotate_in_transaction(conn, username, current, replacement)
+            # Bearer rotation can carry a new sessionid without Set-Cookie.
+            # Persist that change atomically; explicit response cookies win.
+            try:
+                import base64
+                from http.cookies import SimpleCookie
+                raw = replacement.removeprefix('Bearer IGT:2:')
+                auth = json.loads(base64.b64decode(raw + '=' * (-len(raw) % 4)))
+                parsed = SimpleCookie()
+                parsed.load(auth.get('cookies') or '')
+                if auth.get('sessionid'): parsed['sessionid'] = auth['sessionid']
+                uid = auth.get('ds_user_id') or auth.get('user_id')
+                if uid: parsed['ds_user_id'] = str(uid)
+                names = {'sessionid', 'ds_user_id'} & set(parsed)
+                state['http_cookies'] = [c for c in state.get('http_cookies', []) if c['name'] not in names]
+                state['http_cookies'].extend(dict(name=name, value=parsed[name].value,
+                    domain='i.instagram.com', path='/', secure=True, expires=None) for name in names)
+            except (ValueError, TypeError):
+                pass
         for name, field in TRACKED_HEADERS.items():
             value = headers.get(name)
             if value is not None and str(value).strip():
@@ -185,13 +203,11 @@ def update_session_from_body(username, response_body, expected_token=None):
 
 
 
-def get_auth_headers(username, token, user_agent, android_id, device_id):
-    """Guncel session state ile auth header'lari olusturur.
-    Orijinal Instagram mobil uygulamasinin gonderdigi tum kritik header'lar dahildir.
-    """
+def get_auth_headers(username, token, user_agent, android_id, device_id, *, state=None):
+    """Build headers from the persisted session and configured device profile."""
     from app_core.config import IG_APP_ID
 
-    state = get_session(username)
+    state = get_session(username) if state is None else state
 
     # Kullanici ID'sini token veya session'dan cek
     ds_user_id = state.get("ds_user_id")
@@ -207,9 +223,9 @@ def get_auth_headers(username, token, user_agent, android_id, device_id):
         "authorization": token,
         "user-agent": user_agent,
         "x-ig-app-id": IG_APP_ID,
-        "x-ig-android-id": f"android-{android_id}",
+        "x-ig-android-id": 'android-' + str(android_id).removeprefix('android-'),
         "x-ig-device-id": device_id,
-        # Orijinal mobil uygulamayla eslesen kritik header'lar:
+        # Account and configured application context:
         "ig-intended-user-id": ds_user_id,
         "x-ig-capabilities": "3brTv10=",
         "x-ig-connection-type": "WIFI",
@@ -222,18 +238,8 @@ def get_auth_headers(username, token, user_agent, android_id, device_id):
         "x-ig-is-foldable": "false",
         "x-ig-transfer-encoding": "chunked",
         "accept-language": "tr-TR, en-US",
-        # Bloks version + prism UI flags
-        "x-bloks-version-id": state.get("bloks_versioning_id") or "dd9727564fa874f2ebf47e9eca5d00c86c1bf1eef22fcba4fd1e05edab8ec6e0",
+        # Version-specific UI flags must not be guessed for legacy imports.
         "x-bloks-is-layout-rtl": "false",
-        "x-bloks-prism-button-version": "INDIGO_PRIMARY_BORDERED_SECONDARY",
-        "x-bloks-prism-colors-enabled": "true",
-        "x-bloks-prism-extended-palette-gray": "false",
-        "x-bloks-prism-extended-palette-indigo": "true",
-        "x-bloks-prism-extended-palette-polish-enabled": "false",
-        "x-bloks-prism-extended-palette-red": "true",
-        "x-bloks-prism-extended-palette-rest-of-colors": "true",
-        "x-bloks-prism-font-enabled": "true",
-        "x-bloks-prism-indigo-link-version": "1",
     }
 
     if state.get('phone_id'): headers['x-ig-family-device-id'] = state['phone_id']
@@ -243,9 +249,9 @@ def get_auth_headers(username, token, user_agent, android_id, device_id):
         headers.update({'x-ig-app-locale':locale,'x-ig-device-locale':locale,'x-ig-mapped-locale':locale})
         headers['accept-language'] = locale.replace('_','-') + ', en-US'
         headers['x-ig-device-languages'] = json.dumps({'system_languages':locale.replace('_','-')})
+        headers['x-bloks-is-layout-rtl'] = str(locale.split('_')[0] in ('ar', 'fa', 'he', 'ur')).lower()
     if state.get('bloks_versioning_id'):
-        for key in list(headers):
-            if key.startswith('x-bloks-prism-'):headers.pop(key)
+        headers['x-bloks-version-id'] = state['bloks_versioning_id']
         headers['x-bloks-is-panorama-enabled'] = 'true'
     if state.get('timezone_offset') is not None: headers['x-ig-timezone-offset'] = str(state['timezone_offset'])
 
@@ -259,7 +265,7 @@ def get_auth_headers(username, token, user_agent, android_id, device_id):
     if state.get("shbts"):
         headers["ig-u-shbts"] = state["shbts"]
     if state.get("direct_region_hint"):
-        headers["ig-set-ig-u-ig-direct-region-hint"] = state["direct_region_hint"]
+        headers["ig-u-ig-direct-region-hint"] = state["direct_region_hint"]
     if state.get("www_claim"):
         headers["x-ig-www-claim"] = state["www_claim"]
 

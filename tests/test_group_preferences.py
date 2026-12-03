@@ -6,7 +6,7 @@ class GroupPreferenceTests(unittest.TestCase):
  setUp=test_jobs.JobTests.setUp
  def client(self):
   with patch('app_core.init_storage'):app=create_app()
-  return app.test_client()
+  return test_jobs.authorized_client(app.test_client())
  def test_defaults_and_group_isolation(self):
   c=self.client();off=dict(only_sharers=False,low_likes=False)
   self.assertEqual(c.get('/api/group_control_preferences/a').json['preferences'],off)

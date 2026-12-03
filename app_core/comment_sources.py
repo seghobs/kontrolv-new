@@ -8,6 +8,7 @@ import re
 import time
 
 import aiohttp
+from app_core.account_limits import async_request, observe
 
 from app_core import instagram_api as api
 from app_core.validators import is_valid_username
@@ -48,7 +49,7 @@ async def fetch_comment_supplements(media_id, token_record, session, known_ids=(
         headers, revision = api.prepare_async_headers(username, url, headers)
         request = session.post if graphql else session.get
         payload = {'data' if graphql else 'params': params}
-        async with request(url, **payload, headers=headers,
+        async with async_request(request, username, url, **payload, headers=headers,
                                proxy=api.get_outbound_proxy(),
                                timeout=aiohttp.ClientTimeout(total=min(8, remaining))) as response:
             from app_core.session_state import update_session, response_cookies
@@ -59,6 +60,7 @@ async def fetch_comment_supplements(media_id, token_record, session, known_ids=(
                 error.status = response.status
                 raise error
             chunks = [json.loads(line) for line in (await response.text()).splitlines() if line.strip()]
+            for chunk in chunks: observe(username, response.status, response.headers, chunk)
             if not chunks or any(not isinstance(c, dict) or c.get('status') == 'fail' for c in chunks):
                 raise ValueError('Invalid recovery response')
             return chunks

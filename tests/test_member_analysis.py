@@ -74,6 +74,7 @@ class MemberAnalysisTests(unittest.TestCase):
             with self.assertRaises(ValueError):run({'username':'alice','thread_id':'g','date':'2026-09-11','check_likes':False},lambda *args:None)
 
 class DayPaginationTests(unittest.TestCase):
+    setUp = test_jobs.JobTests.setUp
     def test_complete_mode_continues_after_fifty_media(self):
         from datetime import datetime,timezone,timedelta
         from unittest.mock import Mock

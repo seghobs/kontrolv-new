@@ -500,3 +500,30 @@ yükleyin. Paket yalnız açık kaynak bağımlılıkları içerir. Sunucuda hes
 `.login-runtime/` dizinine atomik olarak açılır. Paket ve oturum verileri Git'e
 alınmaz. Yöneticiye açık `/api/luma-login/runtime` kontrolü yalnız istemciyi yükler;
 Instagram'a giriş isteği göndermez.
+
+### Hesap genelinde işlem sınırları
+
+Okuma ve DM işlemleri artık aynı kalıcı hesap bütçesini kullanır. Varsayılanlar:
+`IG_REQUESTS_PER_MINUTE=120`, `IG_DM_INTERVAL_SECONDS=10`,
+`IG_DM_PER_HOUR=30`, `IG_DM_PER_DAY=100`,
+`IG_RESTRICTION_COOLDOWN_SECONDS=3600`. Aynı hesabın en fazla dört ağ
+isteği eşzamanlı çalışır. Bunlar uygulamanın yerel işlem sınırlarıdır;
+Instagram tarafından verilmiş güvenli kotalar veya kısıtlanmama garantisi değildir.
+
+429, feedback_required ve benzeri kısıtlamalar hesap genelinde beklemeyi
+kalıcılaştırır; Retry-After daha uzunsa korunur. Kısıtlama nedeniyle otomatik
+başka hesaba geçilmez. Kısa yerel DM aralığı beklenebilir; başarısız veya sonucu
+belirsiz bir ağ gönderimi otomatik tekrarlanmaz. Test otomasyonu yönetici dahil
+hiçbir kişiye DM göndermez.
+
+Instagram verisi çeken ana API uçları ve ana sayfanın yazma işlemleri yönetici
+oturumu gerektirir. CSRF koruması varsayılan olarak açıktır; HTML formları ve
+aynı kaynağa yapılan fetch istekleri güvenlik anahtarını taşır.
+
+Login, senkron ve asenkron istemciler aynı yapılandırılmış proxy çıkışını kullanır.
+Bu istemciler Instagram'ın gerçek native TLS/cihaz doğrulamasının birebir kopyası
+değildir. Attestation, telemetri veya ekran geçmişi için sahte değer üretilmez.
+
+Regresyonları gerçek Instagram bağlantısı veya DM olmadan çalıştırmak için:
+`python scripts/test_offline.py` ve `node tests/test_csrf.cjs`.
+Test çalıştırıcısı geçici veritabanı kullanır ve dış HTTP taşıyıcılarını engeller.

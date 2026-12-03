@@ -49,10 +49,10 @@ class WebJobsTests(unittest.TestCase):
     def test_admin_execution_requires_login_and_keeps_schedule_settings(self):
         from app_core import create_app
         with patch('app_core.init_storage'): app=create_app()
-        app.config.update(TESTING=True,SESSION_COOKIE_SECURE=False)
+        app.config.update(TESTING=True,SESSION_COOKIE_SECURE=False,WTF_CSRF_ENABLED=False)
         client=app.test_client()
         identifier=jobs.enqueue('automation',{'thread_id':'g'})
-        self.assertEqual(client.post('/api/task_run/'+identifier).status_code,403)
+        self.assertEqual(client.post('/api/task_run/'+identifier).status_code,401)
         with client.session_transaction() as session: session['admin_logged_in']=True
         with patch('app_core.automation.run_automation_for_thread',return_value={}) as run:
             response=client.post('/api/task_run/'+identifier)

@@ -133,6 +133,8 @@ def _fetch_comment_details(media_id, token_record):
 
 def run_automation_for_thread(thread_id, test_mode=False, target_date=None, before_send=None, on_result=None):
     def deliver(sender, *args):
+        if test_mode:
+            return
         if before_send:
             before_send()
         outcome = sender(*args)
@@ -166,7 +168,7 @@ def run_automation_for_thread(thread_id, test_mode=False, target_date=None, befo
     yesterday = now - datetime.timedelta(days=1)
     logger.info("Otomasyon: %s tarihli postlar aranıyor.", yesterday.strftime("%Y-%m-%d"))
 
-    media_res = fetch_group_media(token_record, thread_id, yesterday)
+    media_res = fetch_group_media(token_record, thread_id, yesterday, complete=True)
     if not media_res.get("ok"):
         raise RuntimeError("Otomasyon paylaşımları alamadı.")
 
@@ -352,7 +354,7 @@ def run_automation_for_thread(thread_id, test_mode=False, target_date=None, befo
         dm_template_raw = global_settings.get("dm_template", "Merhaba, {grup_ismi} grubumuzda eksiğiniz bulunmaktadır. Lütfen dönüş yapalım..")
         dm_message = _format_template(dm_template_raw)
         
-        MAX_INDIVIDUAL_DMS = 15  # Hesap sağlığı ve ban önleme için tek turda maksimum DM limiti
+        MAX_INDIVIDUAL_DMS = 15  # Per-run bound; account-wide budgets are enforced by direct_sender.
         eksikler_list = sorted(list(eksikler))
         total_missing = len(eksikler_list)
         dm_targets = eksikler_list[:MAX_INDIVIDUAL_DMS]
@@ -370,14 +372,14 @@ def run_automation_for_thread(thread_id, test_mode=False, target_date=None, befo
                 # Son kullanıcı değilse hafif doğal bekleme (2.5 - 5.0 saniye)
                 if idx < len(dm_targets):
                     delay = round(random.uniform(2.5, 5.0), 2)
-                    logger.info("Otomasyon Hızlı/Güvenli: Sonraki DM için %s saniye bekleniyor...", delay)
+                    logger.info("Otomasyon: Sonraki DM için %s saniye bekleniyor...", delay)
                     time.sleep(delay)
             else:
                 raise RuntimeError(f"@{u} için kullanıcı kimliği alınamadı.")
                 
         if total_missing > MAX_INDIVIDUAL_DMS:
             logger.warning(
-                "Otomasyon Anti-Ban: Güvenlik kotası aşıldı! Kalan %d kullanıcıya hesap sağlığını korumak için bireysel DM atılmadı (grup mesajı üzerinden uyarıldı).",
+                "Otomasyon: Tur sınırı nedeniyle kalan %d kullanıcıya bireysel DM gönderilmedi.",
                 total_missing - MAX_INDIVIDUAL_DMS
             )
     else:
@@ -385,7 +387,7 @@ def run_automation_for_thread(thread_id, test_mode=False, target_date=None, befo
 
     # 7. Admin / sahip hesabına bildirim gönder
     notify_username = config.get("notify_username", "seghob")
-    if notify_username:
+    if notify_username and not test_mode:
         admin_notify_template = global_settings.get("admin_notify_template", "✅ Otomasyon tamamlandı!\n\n📌 Grup: {grup_ismi}\n🔗 Post: {post_url}\n\n👥 Toplam üye: {toplam_uye}\n❌ Eksik: {eksik_sayisi}\n⏰ Saat: {saat}")
         notify_text = _format_template(admin_notify_template)
         user_id = _get_user_id_by_username(notify_username, token_record)

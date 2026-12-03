@@ -1,3 +1,4 @@
+import test_jobs
 import asyncio
 import json
 import unittest
@@ -44,6 +45,7 @@ class Session:
 
 
 class CommentSourceTests(unittest.TestCase):
+    setUp = test_jobs.JobTests.setUp
     def fetch(self, responses):
         session = Session(responses)
         with ExitStack() as stack:

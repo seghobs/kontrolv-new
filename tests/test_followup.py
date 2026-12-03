@@ -60,7 +60,7 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual(followup.track_members('h',[{'username':'new'}])['renamed'],[])
 
     def test_report_notes_export_and_member_card(self):
-        source=self.source();client=self.client()
+        source=self.source();client=self.client(True)
         for path in ('/followup/'+source,'/members/alice'):
             self.assertEqual(client.get(path).status_code,200)
         self.assertEqual(client.post('/followup/'+source+'/note',data={'url':'bad','note':'x'}).status_code,400)
@@ -97,7 +97,7 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual(followup.read('rules:g'),{'exempt':['alice']})
 
     def test_range_validation_and_unknown_retry(self):
-        source=self.source();client=self.client()
+        source=self.source();client=self.client(True)
         self.assertEqual(client.post('/api/member_analysis/'+source,json=dict(username='alice',date='2026-09-01',end_date='2026-10-10')).status_code,400)
         response=client.post('/api/member_analysis/'+source,json=dict(username='alice',date='2026-09-01',end_date='2026-09-03',skip_owner=True))
         self.assertEqual(jobs.get_job(response.json['job_id'])['payload']['end_date'],'2026-09-03')

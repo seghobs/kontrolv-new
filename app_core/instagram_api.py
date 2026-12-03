@@ -104,13 +104,66 @@ def parse_comment_page(body):
     return last, records, incomplete or not saw_comments
 
 class PersistedSession(requests.Session):
+    def send(self, request, **kwargs):
+        from app_core.account_limits import reserve, observe, active_request
+        from urllib.parse import urlsplit
+        if urlsplit(request.url).hostname != 'i.instagram.com':
+            raise ValueError('Instagram istemcisi farklı bir sunucuya istek gönderemez.')
+        reserve(self.account_username)
+        kwargs['allow_redirects'] = False
+        with active_request(self.account_username):
+            response = super().send(request, **kwargs)
+        try:
+            body = response.json()
+        except (ValueError, TypeError):
+            body = None
+            for line in response.text.splitlines():
+                try:
+                    observe(self.account_username, response.status_code, response.headers, json.loads(line))
+                except (ValueError, TypeError):
+                    continue
+        observe(self.account_username, response.status_code, response.headers, body)
+        return response
+
     def prepare_request(self, request):
         # Prepare an isolated view; concurrent requests never mutate shared defaults.
         import copy
         from http.cookies import SimpleCookie
         from urllib.parse import urlsplit
-        from app_core.session_state import get_session
-        state = get_session(self.account_username)
+        # Read device, bearer and cookies together. Queued requests must never
+        # combine an earlier login's UUID with a new login's cookie jar.
+        from app_core.jobs import transaction
+        from app_core.session_state import get_auth_headers
+        with transaction() as conn:
+            row = conn.execute('SELECT * FROM tokens WHERE username=?', (self.account_username,)).fetchone()
+            saved = conn.execute('SELECT value FROM key_value WHERE key=?',
+                                 ('session_state_' + self.account_username,)).fetchone()
+            state = json.loads(saved['value']) if saved else {}
+            if row:
+                row = dict(row)
+                if not row.get('is_active') or row.get('deleted_at'):
+                    raise ValueError('Hesap aktif değil veya silinmiş.')
+                fresh = get_auth_headers(self.account_username, row['token'], row['user_agent'],
+                    row['android_id_yeni'], row['device_id'], state=state)
+                request.headers = requests.structures.CaseInsensitiveDict(request.headers or {})
+                for key in list(request.headers):
+                    if (key.lower().startswith(('x-bloks-', 'ig-set-', 'ig-u-'))
+                            or key.lower() in ('cookie', 'x-mid', 'x-ig-family-device-id')):
+                        del request.headers[key]
+                request.headers.update(fresh)
+                # Restore token cookies for legacy imports without a saved jar.
+                if not any(c.get('name') == 'sessionid' for c in state.get('http_cookies', [])):
+                    try:
+                        import base64
+                        raw = row['token'].removeprefix('Bearer IGT:2:')
+                        auth = json.loads(base64.b64decode(raw + '=' * (-len(raw) % 4)))
+                        cookie = auth.get('cookies') or ('sessionid=' + auth['sessionid'] + '; ds_user_id=' + str(auth.get('ds_user_id') or auth.get('user_id')))
+                        request.headers['cookie'] = cookie
+                    except (ValueError, TypeError, KeyError):
+                        pass
+                if isinstance(request.data, dict) and '_uuid' in request.data:
+                    request.data = dict(request.data, _uuid=row['device_id'],
+                        device_id='android-' + row['android_id_yeni'].removeprefix('android-'))
         scoped = copy.copy(self)
         scoped.cookies = requests.cookies.RequestsCookieJar()
         if 'http_cookies' in state:
@@ -134,6 +187,8 @@ class PersistedSession(requests.Session):
 
 
 def prepare_async_headers(username, url, headers):
+    from app_core.account_limits import reserve
+    reserve(username)
     client = PersistedSession()
     client.account_username = username
     try:
@@ -153,6 +208,8 @@ def _get_http_session(username=None):
         session = _http_sessions.get(username)
         if session is None:
             session = PersistedSession()
+            proxy = get_outbound_proxy()
+            if proxy: session.proxies.update({"http": proxy, "https": proxy})
             session.account_username = username
             from app_core.session_state import get_session
             for cookie in get_session(username).get('http_cookies', []):
@@ -163,7 +220,7 @@ def _get_http_session(username=None):
             adapter = requests.adapters.HTTPAdapter(
                 pool_connections=15,
                 pool_maxsize=15,
-                max_retries=1,
+                max_retries=0,
             )
             session.mount("https://", adapter)
             session.mount("http://", adapter)
@@ -201,9 +258,6 @@ def get_post_sender(media_id, token_record):
     
     headers = build_auth_headers(token, user_agent, android_id, device_id, username=username)
     headers.update({
-        "x-ig-app-locale": "tr_TR",
-        "x-ig-device-locale": "tr_TR",
-        "x-ig-mapped-locale": "tr_TR",
         "x-ig-capabilities": "3brTv10=",
         "x-ig-connection-type": "WIFI",
         "x-fb-connection-type": "WIFI",
@@ -296,9 +350,6 @@ def get_post_details(media_id, token_record):
         
     headers = build_auth_headers(token, user_agent, android_id, device_id, username=username)
     headers.update({
-        "x-ig-app-locale": "tr_TR",
-        "x-ig-device-locale": "tr_TR",
-        "x-ig-mapped-locale": "tr_TR",
         "x-ig-capabilities": "3brTv10=",
         "x-ig-connection-type": "WIFI",
         "x-fb-connection-type": "WIFI",
@@ -569,14 +620,10 @@ def fetch_comment_usernames(media_id, token_record, min_id=None, progress_callba
 
     headers = build_auth_headers(token, user_agent, android_id, device_id, username=username)
     headers.update({
-        "x-ig-app-locale": "tr_TR",
-        "x-ig-device-locale": "tr_TR",
-        "x-ig-mapped-locale": "tr_TR",
         "x-ig-capabilities": "3brTv10=",
         "x-ig-connection-type": "WIFI",
         "x-fb-connection-type": "WIFI",
         "accept-language": "tr-TR, en-US",
-        "x-fb-http-engine": "Liger",
         "x-fb-client-ip": "True",
         "x-fb-server-cluster": "True",
     })
@@ -654,14 +701,10 @@ def fetch_liker_usernames(media_id, token_record, progress_callback=None):
 
     headers = build_auth_headers(token, user_agent, android_id, device_id, username=username)
     headers.update({
-        "x-ig-app-locale": "tr_TR",
-        "x-ig-device-locale": "tr_TR",
-        "x-ig-mapped-locale": "tr_TR",
         "x-ig-capabilities": "3brTv10=",
         "x-ig-connection-type": "WIFI",
         "x-fb-connection-type": "WIFI",
         "accept-language": "tr-TR, en-US",
-        "x-fb-http-engine": "Liger",
         "x-fb-client-ip": "True",
         "x-fb-server-cluster": "True",
     })
@@ -753,13 +796,38 @@ def fetch_group_threads(token_record):
         if not isinstance(inbox, dict) or not isinstance(inbox.get('threads'), list):
             return {"ok": False, "error": "Instagram sohbet listesini döndürmedi.",
                     "invalid_session": response_has_invalid_session(response)}
-        threads = inbox['threads']
+        threads = list(inbox['threads'])
+        cursors = set()
+        for _ in range(19):
+            if not inbox.get('has_older'):
+                break
+            cursor = inbox.get('oldest_cursor')
+            if not cursor or cursor in cursors:
+                return {'ok': False, 'error': 'Grup listesi tamamlanamadı; sayfalama bilgisi geçersiz.'}
+            cursors.add(cursor)
+            response = _get_http_session(username).get(
+                'https://i.instagram.com/api/v1/direct_v2/inbox/',
+                params={'cursor': cursor, 'direction': 'older'}, headers=headers, timeout=15)
+            _update_session_from_response(username, response)
+            if response.status_code != 200:
+                return {'ok': False, 'error': 'Grup listesinin kalan sayfaları alınamadı.'}
+            data = response.json()
+            inbox = data.get('inbox') if isinstance(data, dict) else None
+            if not isinstance(inbox, dict) or not isinstance(inbox.get('threads'), list):
+                return {'ok': False, 'error': 'Grup listesi sayfası geçersiz.'}
+            threads.extend(inbox['threads'])
+        if inbox.get('has_older'):
+            return {'ok': False, 'error': 'Grup listesi sayfa sınırına ulaştı; eksik liste gösterilmedi.'}
         
         groups = []
+        seen_threads = set()
         for thread in threads:
             if not isinstance(thread, dict):
                 continue
             thread_id = thread.get("thread_id")
+            if not thread_id or str(thread_id) in seen_threads:
+                continue
+            seen_threads.add(str(thread_id))
             thread_title = thread.get("thread_title", "")
             users = _records(thread.get('users'))
             
@@ -1247,6 +1315,7 @@ def fetch_group_media(token_record, thread_id, target_date=None, complete=False)
 
 def fetch_own_thread_items(token_record, thread_id, limit=20):
     """Thread'deki son mesajları çeker, yalnızca bot'un attıklarını döndürür."""
+    username = _get_username(token_record)
     token = current_token(username, token_record.get("token", ""))
     user_agent = token_record.get("user_agent", "")
     android_id = token_record.get("android_id_yeni", "")
@@ -1304,6 +1373,7 @@ def fetch_own_thread_items(token_record, thread_id, limit=20):
 
 def delete_thread_item(token_record, thread_id, item_id):
     """Bir DM mesajını geri alır (siler)."""
+    username = _get_username(token_record)
     token = current_token(username, token_record.get("token", ""))
     user_agent = token_record.get("user_agent", "")
     android_id = token_record.get("android_id_yeni", "")
@@ -1326,7 +1396,8 @@ def delete_thread_item(token_record, thread_id, item_id):
             headers=headers,
             timeout=10,
         )
-        ok = resp.status_code == 200
+        body = resp.json()
+        ok = resp.status_code == 200 and isinstance(body, dict) and body.get('status') == 'ok'
         if not ok:
             logger.warning("Mesaj silinemedi item=%s status=%s", item_id, resp.status_code)
         return {"ok": ok, "status": resp.status_code}
@@ -1373,6 +1444,7 @@ def get_media_taken_at(media_id, token_record):
 # ⚡ AIOHTTP YENİ NESİL ASENKRON PARALEL SORGULAMA MOTORU (ULTRA-FAST)
 # =====================================================================
 import aiohttp
+from app_core.account_limits import async_request
 import asyncio
 import os
 
@@ -1418,9 +1490,6 @@ async def get_post_details_async(media_id, token_record, session: aiohttp.Client
         
     headers = build_auth_headers(token, user_agent, android_id, device_id, username=username)
     headers.update({
-        "x-ig-app-locale": "tr_TR",
-        "x-ig-device-locale": "tr_TR",
-        "x-ig-mapped-locale": "tr_TR",
         "x-ig-capabilities": "3brTv10=",
         "x-ig-connection-type": "WIFI",
         "x-fb-connection-type": "WIFI",
@@ -1434,17 +1503,20 @@ async def get_post_details_async(media_id, token_record, session: aiohttp.Client
     try:
         url = f"https://i.instagram.com/api/v1/media/{media_id}/info/"
         headers, session_revision = prepare_async_headers(username, url, headers)
-        async with session.get(
+        async with async_request(session.get, username,
             url,
             headers=headers,
             proxy=proxy_url,
-            timeout=aiohttp.ClientTimeout(total=8)
+            timeout=aiohttp.ClientTimeout(total=8), allow_redirects=False
         ) as response:
             from app_core.session_state import update_session, response_cookies
             update_session(username, response.headers, expected_token=headers.get("authorization"), cookies=response_cookies(response), expected_revision=session_revision)
+            from app_core.account_limits import observe
+            observe(username, response.status, response.headers)
             headers.update(build_auth_headers(token, user_agent, android_id, device_id, username=username))
             if response.status == 200:
                 data = await response.json()
+                observe(username, response.status, response.headers, data)
                 items = data.get("items", [])
                 if items:
                     item = items[0]
@@ -1505,14 +1577,10 @@ async def fetch_comment_usernames_async(media_id, token_record, session: aiohttp
 
     headers = build_auth_headers(token, user_agent, android_id, device_id, username=username)
     headers.update({
-        "x-ig-app-locale": "tr_TR",
-        "x-ig-device-locale": "tr_TR",
-        "x-ig-mapped-locale": "tr_TR",
         "x-ig-capabilities": "3brTv10=",
         "x-ig-connection-type": "WIFI",
         "x-fb-connection-type": "WIFI",
         "accept-language": "tr-TR, en-US",
-        "x-fb-http-engine": "Liger",
         "accept-encoding": "gzip, deflate",
         "Accept-Encoding": "gzip, deflate",
     })
@@ -1538,15 +1606,17 @@ async def fetch_comment_usernames_async(media_id, token_record, session: aiohttp
         try:
             url = f"https://i.instagram.com/api/v1/media/{media_id}/stream_comments/"
             headers, session_revision = prepare_async_headers(username, url, headers)
-            async with session.get(
+            async with async_request(session.get, username,
                 url,
                 params=params,
                 headers=headers,
                 proxy=proxy_url,
-                timeout=aiohttp.ClientTimeout(total=8)
+                timeout=aiohttp.ClientTimeout(total=8), allow_redirects=False
             ) as response:
                 from app_core.session_state import update_session, response_cookies
                 update_session(username, response.headers, expected_token=headers.get("authorization"), cookies=response_cookies(response), expected_revision=session_revision)
+                from app_core.account_limits import observe
+                observe(username, response.status, response.headers)
                 headers.update(build_auth_headers(token, user_agent, android_id, device_id, username=username))
                 if response.status in [401, 403]:
                     return {"ok": False, "status": response.status, "comments": list(usernames)}
@@ -1557,6 +1627,7 @@ async def fetch_comment_usernames_async(media_id, token_record, session: aiohttp
 
                 text_body = await response.text()
                 json_data, page_comments, page_incomplete = parse_comment_page(text_body)
+                observe(username, response.status, response.headers, json_data)
                 usernames.update(page_comments)
                 incomplete = incomplete or page_incomplete
 
@@ -1595,9 +1666,6 @@ async def fetch_liker_usernames_async(media_id, token_record, session: aiohttp.C
 
     headers = build_auth_headers(token, user_agent, android_id, device_id, username=username)
     headers.update({
-        "x-ig-app-locale": "tr_TR",
-        "x-ig-device-locale": "tr_TR",
-        "x-ig-mapped-locale": "tr_TR",
         "x-ig-capabilities": "3brTv10=",
         "x-ig-connection-type": "WIFI",
         "x-fb-connection-type": "WIFI",
@@ -1611,17 +1679,20 @@ async def fetch_liker_usernames_async(media_id, token_record, session: aiohttp.C
     try:
         url = f"https://i.instagram.com/api/v1/media/{media_id}/likers/"
         headers, session_revision = prepare_async_headers(username, url, headers)
-        async with session.get(
+        async with async_request(session.get, username,
             url,
             headers=headers,
             proxy=proxy_url,
-            timeout=aiohttp.ClientTimeout(total=8)
+            timeout=aiohttp.ClientTimeout(total=8), allow_redirects=False
         ) as response:
             from app_core.session_state import update_session, response_cookies
             update_session(username, response.headers, expected_token=headers.get("authorization"), cookies=response_cookies(response), expected_revision=session_revision)
+            from app_core.account_limits import observe
+            observe(username, response.status, response.headers)
             headers.update(build_auth_headers(token, user_agent, android_id, device_id, username=username))
             if response.status == 200:
                 data = await response.json()
+                observe(username, response.status, response.headers, data)
                 if data.get("status") == "fail" or not isinstance(data.get("users"), list):
                     return {"ok": False, "status": 502, "usernames": set()}
                 users = data.get("users", [])

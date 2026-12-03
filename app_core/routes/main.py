@@ -28,6 +28,15 @@ logger = logging.getLogger(__name__)
 main_bp = Blueprint("main", __name__)
 
 
+@main_bp.before_request
+def protect_instagram_reads():
+    if (request.method not in ('GET', 'HEAD', 'OPTIONS') or request.endpoint in (
+            'main.get_groups', 'main.get_group_members', 'main.get_group_posts',
+            'main.get_user_avatar_api', 'main.get_post_thumbnail_api', 'main.get_post_interactions_api')):
+        if not session.get('admin_logged_in'):
+            return jsonify(ok=False, error='Bu işlem için yönetici girişi gerekli.'), 401
+
+
 def pending_missing_users(post, members):
     """Display observed absences separately from the verified missing list."""
     known = {normalize_username(u) for u in post.get('commenters') or []}

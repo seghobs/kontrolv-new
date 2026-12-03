@@ -1,3 +1,4 @@
+import test_jobs
 import json
 import unittest
 import tempfile
@@ -19,8 +20,8 @@ class ResultDeliveryTests(unittest.TestCase):
         connection.close()
         with patch("app_core.init_storage"):
             self.app = create_app()
-        self.app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
-        self.client = self.app.test_client()
+        self.app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False, WTF_CSRF_ENABLED=False)
+        self.client = test_jobs.authorized_client(self.app.test_client())
 
     def test_stable_versioned_assets_can_be_cached(self):
         with self.app.test_request_context():

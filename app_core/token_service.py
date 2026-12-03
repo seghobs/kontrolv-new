@@ -147,12 +147,8 @@ def fetch_comments_with_failover(media_id, progress_callback=None, token_record=
             return comments_data
 
         if result.get("rate_limited"):
-            logger.warning("Token (@%s) rate limited oldu, diger tokenler denenecek.", current_username)
-            last_was_rate_limited = True
-            retry_count += 1
-            tried_usernames.add(current_username)
-            token_record = get_working_active_token(tried_usernames)
-            continue
+            # A restriction ends this operation, not a reason to try more accounts.
+            return dict(result, ok=False, rate_limited=True)
         status_code = result.get("status")
         if result.get("invalid_session") is True:
             tokens = load_tokens()
@@ -204,12 +200,7 @@ def fetch_likers_with_failover(media_id, progress_callback=None, token_record=No
             return usernames
 
         if result.get("rate_limited"):
-            logger.warning("Token (@%s) rate limited oldu (Begeni), diger tokenler denenecek.", current_username)
-            last_was_rate_limited = True
-            retry_count += 1
-            tried_usernames.add(current_username)
-            token_record = get_working_active_token(tried_usernames)
-            continue
+            return dict(result, ok=False, rate_limited=True)
         status_code = result.get("status")
         if result.get("invalid_session") is True:
             tokens = load_tokens()

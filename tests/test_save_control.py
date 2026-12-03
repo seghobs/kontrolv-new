@@ -26,7 +26,7 @@ class SaveControlTests(unittest.TestCase):
 
     def client(self):
         with patch('app_core.init_storage'):
-            return create_app().test_client()
+            return test_jobs.authorized_client(create_app().test_client())
 
     def test_group_default_override_and_name_change(self):
         c=self.client(); url='/api/group_control_preferences/'+GROUP

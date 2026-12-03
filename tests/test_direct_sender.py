@@ -73,7 +73,8 @@ class DirectSenderTests(unittest.TestCase):
         self.assertEqual(result.code, 'identity_conflict'); self.assertEqual(post.call_count, 1)
 
     def test_scope_is_stable_and_distinct_sends_remain_distinct(self):
-        with patch.object(dm, '_post_once', return_value=self.response()) as post:
+        # Identity behavior is independent of the separately tested rate budget.
+        with patch.object(dm, 'reserve_dm'), patch.object(dm, '_post_once', return_value=self.response()) as post:
             for _ in range(2):
                 with dm.send_scope('job-one'):
                     dm.send_text('123', 'hello', self.account())
@@ -93,7 +94,7 @@ class DirectSenderTests(unittest.TestCase):
                  ({'item_id': '99', 'thread_id': '123', 'client_context': 'wrong'}, False),
                  ({'item_id': '99'}, True), ({'item_id': True, 'thread_id': '123'}, False)]
         for i, (payload, to_user) in enumerate(cases):
-            with patch.object(dm, '_post_once', return_value=self.response({'status': 'ok', 'payload': payload})):
+            with patch.object(dm, 'reserve_dm'), patch.object(dm, '_post_once', return_value=self.response({'status': 'ok', 'payload': payload})):
                 result = dm.send_text('123', 'hello', self.account(), to_user=to_user, request_id=str(i))
             self.assertFalse(result)
 

@@ -11,7 +11,7 @@ class ClosedCommentTests(unittest.TestCase):
 
     def test_manual_preview_exposes_closed_open_and_unknown(self):
         from app_core import create_app
-        with patch('app_core.init_storage'): client=create_app().test_client()
+        with patch('app_core.init_storage'): client=test_jobs.authorized_client(create_app().test_client())
         for state in (True, False, None):
             with patch('app_core.token_service.get_working_active_token',return_value={'token':'test'}), patch.object(api,'get_post_details',return_value={'comments_disabled':state}):
                 response=client.get('/api/get_post_thumbnail?link=https://www.instagram.com/p/DWy2bcUCNG0/')

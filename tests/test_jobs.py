@@ -16,8 +16,20 @@ from app_core.routes.history import compare_results
 from app_core.web_jobs import execute_claimed
 
 
+def authorized_client(client):
+    """Business workflows use the same admin session now required by the UI."""
+    with client.session_transaction() as session:
+        session['admin_logged_in'] = True
+    return client
+
+
 class JobTests(unittest.TestCase):
     def setUp(self):
+        # Legacy workflow fixtures focus on business logic. CSRF itself is
+        # enabled and exercised explicitly in test_account_safety.
+        from app_core.config import BaseConfig
+        csrf = patch.object(BaseConfig, 'WTF_CSRF_ENABLED', False, create=True)
+        csrf.start(); self.addCleanup(csrf.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.db = str(Path(self.tmp.name)/'test.db')

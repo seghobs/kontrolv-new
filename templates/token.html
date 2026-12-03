@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
+    {% include '_csrf.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- Cache Devre Disi: Chrome, Safari, Firefox hicbir sayfayi hatirlamamali -->
@@ -18,31 +19,6 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-nav.css') }}">
 
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <script>
-        const originalFetch = window.fetch;
-        window.fetch = function(input, init) {
-            if (init && init.method && init.method.toUpperCase() === 'POST') {
-                const meta = document.querySelector('meta[name="csrf-token"]');
-                if (meta) {
-                    const csrfToken = meta.getAttribute('content');
-                    init.headers = init.headers || {};
-                    if (init.headers instanceof Headers) {
-                        init.headers.set('X-CSRFToken', csrfToken);
-                    } else if (Array.isArray(init.headers)) {
-                        const idx = init.headers.findIndex(([k]) => k.toLowerCase() === 'x-csrftoken');
-                        if (idx !== -1) init.headers[idx][1] = csrfToken;
-                        else init.headers.push(['X-CSRFToken', csrfToken]);
-                    } else {
-                        init.headers['X-CSRFToken'] = csrfToken;
-                    }
-                }
-            }
-            if (init === undefined) {
-                return originalFetch(input);
-            }
-            return originalFetch(input, init);
-        };
-    </script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/theme_refresh.css') }}">
 </head>
 <body>

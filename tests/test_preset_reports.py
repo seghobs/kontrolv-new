@@ -19,7 +19,7 @@ class PresetReportTests(unittest.TestCase):
  setUp=test_jobs.JobTests.setUp
  def client(self):
   with patch('app_core.init_storage'):app=create_app()
-  return app.test_client()
+  return test_jobs.authorized_client(app.test_client())
  def source(self, data=None):
   identifier=jobs.enqueue('preset',dict(thread_id='g',date='2026-09-14'))
   jobs.claim_request(identifier,'fixture');jobs.complete(identifier,'fixture',data or combine({'comments':report(),'likes':report(True)},dict(date='2026-09-14',thread_id='g')))
