@@ -1444,7 +1444,7 @@ def get_media_taken_at(media_id, token_record):
 # ⚡ AIOHTTP YENİ NESİL ASENKRON PARALEL SORGULAMA MOTORU (ULTRA-FAST)
 # =====================================================================
 import aiohttp
-from app_core.account_limits import async_request
+from app_core.account_limits import async_request, AccountLimited
 import asyncio
 import os
 
@@ -1514,6 +1514,7 @@ async def get_post_details_async(media_id, token_record, session: aiohttp.Client
             from app_core.account_limits import observe
             observe(username, response.status, response.headers)
             headers.update(build_auth_headers(token, user_agent, android_id, device_id, username=username))
+            res['status'] = response.status
             if response.status == 200:
                 data = await response.json()
                 observe(username, response.status, response.headers, data)
@@ -1557,6 +1558,8 @@ async def get_post_details_async(media_id, token_record, session: aiohttp.Client
                     res["is_video"] = is_video
                     res["video_url"] = video_url
                     return res
+    except AccountLimited:
+        return dict(res, status=429, rate_limited=True)
     except Exception as e:
         logger.warning("get_post_details_async info hatası: %s (sync fallback deneniyor)", e)
         try:
@@ -1637,6 +1640,8 @@ async def fetch_comment_usernames_async(media_id, token_record, session: aiohttp
                 if not next_min_id:
                     break
                 params["min_id"] = str(next_min_id)
+        except AccountLimited:
+            return dict(ok=False, status=429, rate_limited=True, comments=list(usernames))
         except Exception as err:
             logger.error("Yorum API aiohttp hatasi (sayfa %d): %s (sync fallback deneniyor)", page_count, err)
             if page_count == 1:
@@ -1699,6 +1704,8 @@ async def fetch_liker_usernames_async(media_id, token_record, session: aiohttp.C
                 usernames = {u.get("username") for u in users if u.get("username")}
                 return {"ok": True, "status": 200, "usernames": usernames}
             return {"ok": False, "status": response.status, "usernames": set()}
+    except AccountLimited:
+        return dict(ok=False, status=429, rate_limited=True, usernames=set())
     except Exception as e:
         logger.error("Begeni aiohttp hatasi: %s (sync fallback)", e)
         try:

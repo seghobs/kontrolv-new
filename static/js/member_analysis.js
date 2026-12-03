@@ -58,16 +58,18 @@
     };
     dialog.querySelector('.daily-dismiss').onclick = () => dialog.close();
     dialog.querySelector('.member-close').onclick = () => dialog.close();
-    document.querySelectorAll('.eksikler-list li[data-username]').forEach(item => {
+    document.querySelectorAll('.eksikler-list li[data-username], #completedList li[data-username]').forEach(item => {
         const button = document.createElement('button');
         button.type = 'button'; button.className = 'member-analyze-button'; button.textContent = 'Günlük Analiz';
         button.onclick = event => {
-            event.stopPropagation(); username = item.dataset.username;
+            event.stopPropagation(); username = item.dataset.username; directGroup = '';
             dialog.querySelector('.member-name').textContent = '@' + username;
             dialog.querySelector('.member-error').textContent = '';
             closeCalendar();syncDates();dialog.showModal();
         };
-        item.append(button);
+        button.setAttribute('aria-label', item.dataset.username + ' günlük analiz');
+        const holder = item.closest('#completedList') ? item.querySelector(':scope > .d-flex') : item;
+        (holder || item).append(button);
     });
     dialog.querySelector('form').onsubmit = async event => {
         event.preventDefault();

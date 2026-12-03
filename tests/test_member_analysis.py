@@ -7,8 +7,53 @@ from app_core.web_jobs import execute_job
 
 class MemberAnalysisTests(unittest.TestCase):
     setUp=test_jobs.JobTests.setUp
-    def test_direct_analysis_without_source_and_validation(self):
+    def test_anonymous_daily_analysis_never_enqueues(self):
         with patch('app_core.init_storage'): client=create_app().test_client()
+        with patch('app_core.member_analysis.jobs.enqueue') as enqueue:
+            self.assertEqual(client.post('/api/member_analysis/direct',json={}).status_code,401)
+        enqueue.assert_not_called()
+
+    def test_direct_duplicate_clicks_reuse_only_unfinished_job(self):
+        with patch('app_core.init_storage'): client=test_jobs.authorized_client(create_app().test_client())
+        data=dict(username='alice',thread_id='123',date='2026-09-11')
+        one=client.post('/api/member_analysis/direct',json=data).json['job_id']
+        self.assertEqual(client.post('/api/member_analysis/direct',json=data).json['job_id'],one)
+        jobs.claim_request(one,'worker');jobs.complete(one,'worker',{})
+        self.assertNotEqual(client.post('/api/member_analysis/direct',json=data).json['job_id'],one)
+
+    def test_dual_check_shares_metadata_and_stops_after_restriction(self):
+        payload=dict(username='alice',thread_id='g',date='2026-09-11',check_likes=False,dual_check=True)
+        with patch('app_core.token_service.get_working_active_token',return_value={'token':'test'}), \
+                patch('app_core.token_service.fetch_group_media_with_failover',return_value={'ok':True,'posts':[{'url':'https://www.instagram.com/p/ABC/'}]}), \
+                patch('app_core.instagram_api.get_post_details_async',new=AsyncMock(return_value={'comment_count':0,'comment_count_verified':True,'like_count':0,'like_count_verified':True})) as details, \
+                patch('app_core.instagram_api.fetch_comment_usernames_async',new=AsyncMock(return_value={'ok':True,'comments':[]})) as comments, \
+                patch('app_core.instagram_api.fetch_liker_usernames_async',new=AsyncMock(return_value={'ok':True,'usernames':[]})) as likes:
+            result=run(payload,lambda *a:None)
+            self.assertEqual(details.await_count,1)
+            self.assertEqual(result['comment_report']['counts']['missing'],1)
+            self.assertEqual(result['like_report']['counts']['missing'],1)
+            comments.return_value={'ok':False,'status':429,'comments':[]};comments.reset_mock();likes.reset_mock()
+            result=run(payload,lambda *a:None)
+            likes.assert_not_awaited()
+            self.assertEqual(result['comment_report']['counts']['unknown'],1)
+            self.assertEqual(result['like_report']['counts']['unknown'],1)
+
+    def test_local_account_limit_never_starts_sync_fallback(self):
+        import asyncio
+        from app_core import instagram_api as api
+        from app_core.account_limits import AccountLimited
+        async def check():
+            with patch.object(api,'build_auth_headers',return_value={}), \
+                    patch.object(api,'prepare_async_headers',side_effect=AccountLimited('synthetic limit')), \
+                    patch('app_core.token_service.fetch_comments_with_failover') as comments, \
+                    patch('app_core.token_service.fetch_likers_with_failover') as likes:
+                for method in (api.get_post_details_async,api.fetch_comment_usernames_async,api.fetch_liker_usernames_async):
+                    result=await method('123',dict(token='synthetic',user_agent='test',android_id_yeni='android',device_id='uuid'),None)
+                    self.assertEqual(result['status'],429)
+                comments.assert_not_called();likes.assert_not_called()
+        asyncio.run(check())
+    def test_direct_analysis_without_source_and_validation(self):
+        with patch('app_core.init_storage'): client=test_jobs.authorized_client(create_app().test_client())
         params=dict(username='alice',thread_id='123456',date='2026-09-29',end_date='2026-09-30')
         response=client.post('/api/member_analysis/direct',json=params)
         self.assertEqual(response.status_code,200)
@@ -25,7 +70,7 @@ class MemberAnalysisTests(unittest.TestCase):
     def test_creates_independent_record_inherits_mode_deduplicates_clicks(self):
         source=self.source(True)
         with patch('app_core.init_storage'):app=create_app()
-        client=app.test_client()
+        client=test_jobs.authorized_client(app.test_client())
         params={'username':'alice','date':'2026-09-11','check_likes':False}
         first=client.post('/api/member_analysis/'+source,json=params)
         second=client.post('/api/member_analysis/'+source,json=params)
@@ -45,7 +90,7 @@ class MemberAnalysisTests(unittest.TestCase):
     def test_rejects_unknown_members_and_invalid_dates(self):
         source=self.source()
         with patch('app_core.init_storage'):app=create_app()
-        client=app.test_client()
+        client=test_jobs.authorized_client(app.test_client())
         for user,date in [('stranger','2026-09-11'),('alice','2026-02-31')]:
             self.assertEqual(client.post('/api/member_analysis/'+source,json={'username':user,'date':date}).status_code,400)
     def scan(self,likes,response,details=None):

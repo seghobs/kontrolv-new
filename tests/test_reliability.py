@@ -187,7 +187,7 @@ class ReliabilityTests(unittest.TestCase):
         source=jobs.enqueue('member',payload);jobs.claim_request(source,'test')
         jobs.complete(source,'test',{**payload,'rows':[],'total':0,'counts':{'unknown':0}})
         with patch('app_core.init_storage'):app=create_app()
-        client=app.test_client()
+        client=test_jobs.authorized_client(app.test_client())
         self.assertEqual(client.post('/api/member_analysis/'+source+'/retry-unknown').status_code,400)
         response=client.post('/api/member_analysis/'+source+'/refresh')
         self.assertTrue(response.json['success'])
@@ -197,7 +197,7 @@ class ReliabilityTests(unittest.TestCase):
     def test_admin_validation_unknown_does_not_disable_or_enable_account(self):
         self.account()
         with patch('app_core.init_storage'):app=create_app()
-        client=app.test_client()
+        client=test_jobs.authorized_client(app.test_client())
         with client.session_transaction() as session:session['admin_logged_in']=True
         with patch('app_core.routes.admin.validate_token',return_value=None):
             response=client.post('/admin/validate_token',json={'username':'fixture'})
@@ -212,7 +212,7 @@ class ReliabilityTests(unittest.TestCase):
         like = {**payload,'check_likes':True,'rows':[{**row,'state':'unknown','comments':[]}],'counts':{'present':0,'unknown':1}}
         jobs.complete(source,'test',{**payload,'analysis_version':2,'comment_report':comment,'like_report':like})
         with patch('app_core.init_storage'): app=create_app()
-        client=app.test_client(); path='/api/member_analysis/'+source+'/retry-unknown'
+        client=test_jobs.authorized_client(app.test_client()); path='/api/member_analysis/'+source+'/retry-unknown'
         first=client.post(path); second=client.post(path)
         self.assertEqual(first.json['job_id'],second.json['job_id'])
         retry=jobs.get_job(first.json['job_id'])

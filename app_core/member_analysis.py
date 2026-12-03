@@ -3,11 +3,17 @@ import asyncio
 from datetime import datetime, timedelta
 import re
 import aiohttp
-from flask import Blueprint, request, jsonify, render_template, abort
+from flask import Blueprint, request, jsonify, render_template, abort, session
 from app_core import jobs
 from app_core.validators import normalize_username
 
 member_bp=Blueprint('member_analysis',__name__)
+
+
+@member_bp.before_request
+def authorize_writes():
+    if request.method == 'POST' and not session.get('admin_logged_in'):
+        return jsonify(error='Bu işlem için yönetici girişi gerekli.'), 401
 
 
 def member_comments(response, username):
@@ -44,7 +50,17 @@ def start_direct():
         return jsonify(error='Geçerli, en fazla 31 günlük tarih aralığı seçin.'), 400
     payload = dict(dual_check=True, username=username, date=date, end_date=end_date, thread_id=tid,
                    check_likes=False, skip_owner=bool(data.get('skip_owner', True)))
-    identifier = jobs.enqueue('member', payload)
+    # Direct entry uses the same unfinished-job deduplication as report entry.
+    import json, time, uuid, hashlib
+    with jobs.transaction() as conn:
+        key = 'member-direct:' + hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        row = conn.execute("SELECT id FROM jobs WHERE dedupe_key=? AND state IN ('queued','running','cancelling')", (key,)).fetchone()
+        if row: identifier = row['id']
+        else:
+            conn.execute('UPDATE jobs SET dedupe_key=NULL WHERE dedupe_key=?', (key,))
+            identifier = uuid.uuid4().hex; now = time.time()
+            conn.execute('INSERT INTO jobs(id,kind,payload,created,updated,available,dedupe_key,message) VALUES (?,?,?,?,?,?,?,?)',
+                         (identifier, 'member', json.dumps(payload), now, now, now, key, 'Üye analizi hazırlanıyor.'))
     return jsonify(success=True, job_id=identifier, result_url='/member-analysis/'+identifier)
 
 
@@ -67,6 +83,7 @@ def start(source_id):
     result=source['result'] or {}
     members={normalize_username(u) for u in result.get('group',[])}
     members.update(normalize_username(u) for u in result.get('user_missing_posts',{}))
+    members.update(normalize_username(u) for u in result.get('all_commented',[]))
     tid=result.get('thread_id') or source['payload'].get('thread_id')
     if not tid or username not in members: return jsonify(error='Bu sonuç için geçerli bir üye ve grup gerekli.'),400
     payload={'dual_check':True,'username':username,'date':date,'thread_id':str(tid),'check_likes':bool(result.get('check_likes',source['payload'].get('check_likes',False)))}
@@ -155,9 +172,23 @@ def run(payload, progress):
     checkpoint_key='member-checkpoint-v2:'+str(payload.get('_job_id',''))
     saved=read(checkpoint_key,{}) if payload.get('_job_id') else {}
     async def scan():
+        from app_core.account_limits import ensure_available, AccountLimited
+        stopped = False
+        metadata = {}
+        async def details_for(mid):
+            if mid not in metadata:
+                metadata[mid] = await get_post_details_async(mid, token, session) or {}
+            return metadata[mid]
+        def guard(response=None):
+            nonlocal stopped
+            ensure_available(token.get('username', ''))
+            if response and (response.get('status') in (401,403,429) or response.get('rate_limited')):
+                stopped = True
+                raise AccountLimited('Instagram kontrolü durdurdu; kalan sonuçlar doğrulanamadı.')
         sem=asyncio.Semaphore(4)
         async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as session:
             async def check(post, likes):
+                nonlocal stopped
                 previous = prior_reports.get(likes, {}).get(post['url'])
                 if previous and previous.get('state') != 'unknown':
                     return {**previous, 'reused': True}
@@ -166,6 +197,10 @@ def run(payload, progress):
                     row.update(state='excluded', reason='Kendi paylaşımı')
                     return row
                 try:
+                    if stopped:
+                        row['reason'] = 'Instagram kısıtlaması nedeniyle kontrol durduruldu.'
+                        return row
+                    guard()
                     mid=donustur(post['url'])
                     if not mid: raise ValueError('Geçersiz paylaşım bağlantısı.')
                     if likes:
@@ -173,16 +208,22 @@ def run(payload, progress):
                         users={normalize_username(u) for u in response.get('usernames',[]) if u}
                         if username in users:row['state']='present'
                         elif response.get('ok'):
-                            details=await get_post_details_async(mid,token,session)
+                            guard(response)
+                            details=await details_for(mid)
+                            guard(details)
                             count=(details or {}).get('like_count')
                             if (details or {}).get('like_count_verified') and isinstance(count,int) and count>=0 and len(users)>=count: row['state']='missing'
+                        guard(response)
                     else:
-                        details = await get_post_details_async(mid, token, session) or {}
+                        details = await details_for(mid)
+                        guard(details)
                         if details.get('comments_disabled') is True:
                             row.update(state='excluded', reason='Yorumları kapalı')
                             return row
                         response=await fetch_comment_usernames_async(mid,token,session) or {}
                         row['comments'], obtained_count, complete = member_comments(response, username)
+                        if row['comments']: row['state'] = 'present'
+                        guard(response)
                         count = details.get('comment_count')
                         if not row['comments'] and (not response.get('ok') or not complete or
                                 not details.get('comment_count_verified') or type(count) is not int or obtained_count < count):
@@ -197,6 +238,8 @@ def run(payload, progress):
                             else:
                                 found, _, _ = member_comments(verified, username)
                                 if found: row['comments'] = found
+                            if row['comments']: row['state'] = 'present'
+                            guard(verified)
 
                         if row['comments']:row['state']='present'
                         elif response.get('ok') and complete:
@@ -205,6 +248,9 @@ def run(payload, progress):
                                 row['state'] = 'missing'
                             else:
                                 row['reason'] = 'Yorum listesi toplam yorum sayısıyla doğrulanamadı; üye eksik sayılmadı.'
+                except AccountLimited as error:
+                    stopped = True
+                    row['reason'] = str(error)
                 except Exception:
                     row['state']='unknown'
                 if row['state'] != 'unknown': row['reason'] = 'Güncel Instagram verisiyle kontrol edildi.'

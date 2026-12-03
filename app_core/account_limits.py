@@ -72,6 +72,15 @@ def _save(conn, key, value):
     conn.execute('INSERT OR REPLACE INTO key_value(key,value) VALUES (?,?)', (key, json.dumps(value)))
 
 
+def ensure_available(account):
+    """Check a persisted restriction without reserving another network request."""
+    if not account or account == '_default_':
+        return
+    with transaction() as conn:
+        if _load(conn, _key(account)).get('blocked_until', 0) > time.time():
+            raise AccountLimited('Instagram hesap işlemleri beklemeye alındı.')
+
+
 def reserve(account, *, dm=False):
     if not account or account == '_default_':
         return
