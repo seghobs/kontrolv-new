@@ -1,4 +1,9 @@
 /* Coffee and caramel palette shared with the main report. */
+#completedList .completed-member-row{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;width:100%}
+#completedList .completed-member-row>.username-text{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#completedList .completed-member-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;max-width:100%}
+#completedList .completed-member-actions .member-analyze-button{margin-left:0;white-space:nowrap}
+@media(max-width:600px){#completedList .completed-member-row{grid-template-columns:minmax(0,1fr);gap:12px}#completedList .completed-member-actions{justify-content:flex-start}}
 .member-dialog,.member-page{color:#ede3d7;font-family:Quicksand,Arial,sans-serif}
 .member-dialog{position:fixed;inset:0;margin:auto!important;box-sizing:border-box;width:min(440px,calc(100vw - 32px));height:fit-content;max-height:calc(100dvh - 32px);overflow:auto;background:#19130e;border:1px solid #745637;border-radius:22px;padding:26px}
 .member-dialog::backdrop{background:#000b}.member-dialog p{color:#b9a590;line-height:1.6}.member-dialog input{display:block;width:100%;box-sizing:border-box;background:#0e0b08;color:#eee;padding:12px;border:1px solid #725436;border-radius:10px;margin:10px 0;color-scheme:dark}.member-actions{display:flex;gap:12px;justify-content:flex-end}

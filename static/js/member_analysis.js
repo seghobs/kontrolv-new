@@ -69,7 +69,15 @@
         };
         button.setAttribute('aria-label', item.dataset.username + ' günlük analiz');
         const holder = item.closest('#completedList') ? item.querySelector(':scope > .d-flex') : item;
-        (holder || item).append(button);
+        if (holder && item.closest('#completedList')) {
+            holder.classList.add('completed-member-row');
+            const actions = document.createElement('div');
+            actions.className = 'completed-member-actions';
+            holder.querySelectorAll(':scope > .badge').forEach(badge => actions.append(badge));
+            actions.append(button); holder.append(actions);
+        } else {
+            (holder || item).append(button);
+        }
     });
     dialog.querySelector('form').onsubmit = async event => {
         event.preventDefault();

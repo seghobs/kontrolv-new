@@ -26,9 +26,9 @@ class DailyMemberUITests(unittest.TestCase):
                     html = '''<!doctype html><meta charset="utf-8"><style>
                     body{background:#130f0b;color:#eadbcb;font:14px sans-serif;margin:20px}
                     li{padding:12px;list-style:none;border:1px solid #58412b;margin:8px 0}
-                    ul{padding:0}.d-flex{display:flex;align-items:center;justify-content:space-between;gap:8px}
+                    ul{padding:0}.d-flex{display:flex;align-items:center;justify-content:space-between}
                     .username-text{min-width:0;overflow-wrap:anywhere}.comment-preview-inline{display:block}
-                    </style><h2>Yorum Yazanlar</h2><ul id="completedList"><li data-username="alice"><div class="d-flex"><span class="username-text"><strong>alice</strong><span class="comment-preview-inline">Çok güzel 🌸</span></span></div></li></ul>
+                    </style><h2>Yorum Yazanlar</h2><ul id="completedList"><li data-username="alice"><div class="d-flex"><span class="username-text"><strong>alice</strong><span class="comment-preview-inline">Çok güzel 🌸</span></span><span class="badge">Kopya Yorum</span><span class="badge">Format Dışı</span></div></li></ul>
                     <h2>Eksikler</h2><ul class="eksikler-list"><li data-username="bob">bob</li></ul>
                     <script>window.postCode='synthetic';window.resultThreadId='123';</script>'''
                     def serve(route):
@@ -46,6 +46,8 @@ class DailyMemberUITests(unittest.TestCase):
                     button=page.locator('#completedList .member-analyze-button')
                     bounds=button.bounding_box();self.assertGreaterEqual(bounds['x'],0)
                     self.assertLessEqual(bounds['x']+bounds['width'],width)
+                    badge=page.locator('.completed-member-actions .badge').last.bounding_box()
+                    self.assertTrue(bounds['x'] >= badge['x']+badge['width']+9 or bounds['y'] >= badge['y']+badge['height']+9)
                     self.assertIn('Çok güzel',page.locator('#completedList').inner_text())
                     button.click()
                     self.assertEqual(page.locator('.daily-member .member-name').inner_text(),'@alice')
